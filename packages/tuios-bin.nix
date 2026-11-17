@@ -6,11 +6,11 @@
 
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "tuios";
-  version = "0.13.2";
+  version = "0.13.3";
 
   src = fetchurl {
     url = "https://github.com/Gaurav-Gosain/tuios/releases/download/v${finalAttrs.version}/tuios_${finalAttrs.version}_Linux_x86_64.tar.gz";
-    hash = "sha256-NhIK1zo2+8YZXU3+70A5IN9N0lCADHWaXlE31+R4Zow=";
+    hash = "sha256-e/Z5vzXFWF9PSiGqP56aJwxRQ/GcbAwVyFHkyxSeckw=";
   };
 
   sourceRoot = ".";
