@@ -56,45 +56,34 @@ and the exact `parallel-cli search` or `parallel-cli extract` prefix). Validate
 the saved JSON receipt. Preserve working OAuth; do not copy API keys, loosen
 global sandboxing, add credits, or create monitors automatically.
 
-Owner override 2026-10-22: choose the compilation/CI execution location once per
-project and calendar day in Europe/Berlin. This supersedes older fixed-location
-instructions, including Blacksmith-only and nightly-workflow build-location rules.
-At the first development task of a new day, before compilation or CI, ask only
-whether to run locally or on Blacksmith, unless the user already chose explicitly.
-Read-only questions and lightweight inspection do not need this question.
-Store the answer in `agent-build-location.json` inside the absolute Git common
-directory from `git rev-parse --path-format=absolute --git-common-dir`. All worktrees
-and threads of that repository share this file. Its shape is version=1, timezone=
-Europe/Berlin, and decisions mapping YYYY-MM-DD to a record with mode=local or
-blacksmith, selectedAt as an ISO timestamp, and source=user. Preserve other dates.
-Use an exclusive file lock and atomic replacement for every registry change.
-Before asking, atomically reserve a top-level pending record with date,
-ownerThreadId and askedAt under that same lock. Other agents read the reservation
-and reuse the owning thread's question instead of asking concurrently. Replace
-pending with the dated decision only after the user's answer; never infer an
-answer from elapsed time or replace a live reservation. A stopped/deleted owner
-may be handed off after verifying its state. Reuse today's
-answer without asking again, and replace it only when the user changes it. A task
-keeps its selection while it runs; the next day's first new task asks again.
-Local means the task's current host; do not silently move work to another host.
-For non-Git projects, keep the same record under the canonical project root's
-private agent metadata. Missing or stale records require a choice, not a fallback.
-Blacksmith uses `blacksmith-8vcpu-ubuntu-2404` by default for current morrowbyte
-projects. Preserve platform exceptions, resource checks, explicit no-build/source-
-only tasks, and paused work. A daily choice does not authorize releases, installs,
-full suites for every edit, or disabling repository-required GitHub checks. Reuse
-successful evidence; do not rerun checks merely to change their execution location.
-Main GitHub identity is
-EvilWeasel; current shared project organization is morrowbyte. Preserve private
-repositories and existing credentials. Use Fast/priority service tier when
-available; preserve the selected model. Configure Codex PR code reviews through
-the existing account and verify they actually run before reporting them enabled.
+## Complete the authorized task
 
-Give each development task a concrete goal: desired user behavior, owned paths,
-measurable acceptance checks, and a bounded next signed deliverable. Report real
-source/test/review evidence, not busy status or dispatch as completion. Coordinate
-one writer per path, diagnose stalled work, and continue authorized next work
-without duplicating active owners. Preserve explicit pauses and GUI stops.
+The user's requested outcome, boundaries and latest direction decide scope.
+Make routine reversible decisions yourself. A failed step, stale observation,
+stopped batch, delegation or temporary resource limit is not a finished task.
+Refresh the relevant state, correct the step, and continue the other in-scope
+work. Ask once only for a material choice that changes the outcome or exceeds
+authorization. Honor an explicit Stop. Report what actually works, what you
+verified and what remains; do not describe dispatch or a prototype as done.
+
+Use the shortest check that proves the requested result. For a visible feature,
+test the actual flow and inspect the relevant UI in the existing dev setup.
+For an authorized GUI task, ordinary mouse or keyboard activity means reobserve
+the intended window and continue when input is free. Prefer background actions
+when available. Do not restart a shared browser to recover one window.
+
+## Build and verification location
+
+Use the task's explicit choice, then the project's standing choice. In the
+absence of either, use suitable existing no-extra-cost infrastructure for
+reversible checks; do not wait for a daily location answer. Reuse an observable
+dev setup and trusted prior evidence. Ask before incurring unapproved paid
+usage or if the only available route changes a material constraint. An
+unavailable runner blocks that route, not the rest of the assignment. Preserve
+repository-required checks, actual platform and storage limits, and existing
+spend decisions. Do not use Blacksmith unless authorized for this task.
+Main GitHub identity is EvilWeasel; preserve private repositories and working
+credentials. Coordinate one writer per path.
 
 For imported document, PDF, presentation and spreadsheet skills, preserve the
 bundled interpreter and renderer required by the skill. On NixOS, invoke local

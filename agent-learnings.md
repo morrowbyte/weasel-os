@@ -1637,3 +1637,5 @@ Saved the already-live GTK3/GTK4 DMS-generated colors and comment-only DMS windo
 
 - Updated existing configured sources: flake.lock, packages/tuios-bin.nix.
 - Required before submission: all host evaluations, flake checks, the complete laptop build, changed critical app probes, closure inventory and session preservation. Build, activation and background completion require their own receipts.
+
+- 2026-12-04: Removed the recurring build-location approval loop from the generated shared Codex context, preserved project-specific budgets, and made recovery and user-facing verification explicit. `python3 tests/test-t3-context.py` proves the update is scoped, fails on the previous rule, and is idempotent.

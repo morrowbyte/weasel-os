@@ -40,24 +40,18 @@ Use these aliases when available; use the full `nixos-rebuild`/`nh` commands in 
 - Keep host-specific logic in `hosts/<host>/`; move reusable logic to `modules/` or `programs/`.
 
 ## Testing Guidelines
-There is no separate unit-test framework in this repo.
-- Treat `nix flake check` + target `nix build` as the required validation baseline.
-- For host changes, build the affected host output before opening a PR.
-- For Home Manager/program edits, verify evaluation through the relevant host build.
 
-## Agent Verification Policy
-- Prefer syntax-only verification when possible: `nix-instantiate --parse <changed-file>`.
-- For any task that changes repo-tracked code or NixOS/Home Manager configuration, run `nix eval --no-write-lock-file .#nixosConfigurations.<affected-host>.config.system.build.toplevel.drvPath` for each affected host after the edits.
-- For docs-only or markdown-only changes, skip the `nix eval` step unless the change also touches code or config that needs rebuild validation.
-- Do not use verification commands that modify `flake.lock` unless the task explicitly requires lock updates.
+- Verify the user-visible outcome with the smallest check that can catch the regression. For scripts and application code, run the focused test or entry point. For Nix configuration changes, evaluate the affected host; build the affected output before activation, or when evaluation cannot establish the needed behavior.
+- Use `nix flake check` for changes that affect flake-wide contracts, or when the requested release requires it. Do not make it an extra gate for unrelated edits. Documentation changes need no system build.
+- Reuse the exact evaluated derivation and applicable passing evidence. Do not change `flake.lock` as a side effect of verification.
 
 ## Commit & Pull Request Guidelines
 Git history uses short, imperative, scope-first messages (for example: `added llama-cpp.nix module`).
 - Keep commits focused to one area (host/module/program).
 - PRs should include: what changed, why, affected host(s), and exact validation commands run.
 - Include screenshots only for visible UI changes (Waybar, Rofi, wallpapers, wlogout, etc.).
-- After a verified code/config change request, create a focused signed commit and push it to `origin/main` before handing the task back.
-- If `git commit` or `git push` fails because the required GPG/SSH key or permissions are unavailable, stop and report the blocker; never create an unsigned commit or work around signing/auth requirements.
+- Use a focused signed commit for an intended source change. Push to the destination agreed for the task; a local correction is not automatically a request to publish it.
+- If signing or publishing is unavailable, preserve the validated change and complete independent work. Report the exact outstanding step; do not bypass signing or access controls.
 
 ## Language Convention
 - When communicating in German or writing German text, use normal German with real umlauts and `ß`. Only fall back to ASCII transliterations when the interface strictly requires it.
@@ -71,8 +65,8 @@ Git history uses short, imperative, scope-first messages (for example: `added ll
 
 - Keep ordinary package/system upgrades separate from development of the updater itself. Finish the requested Laptop result before unrelated Desktop/VPS work unless the user requests otherwise.
 - Reuse successful evidence for an unchanged source/configuration. Do not repeat broad matrices or full builds after docs-only changes, minor unrelated failures, or an already-qualified package result. Preserve required installed security gates; do not bypass them to save time.
-- For a narrow fix, run the relevant regression and affected-host evaluation/build. Build the evaluated drvPath directly when possible to avoid repeating the same evaluation. An unchanged host drvPath needs no new host build.
-- Inspect uncached dependencies before a build. Unexpected heavy compilation must be stopped at the owned safe boundary and coordinated; prefer the existing Hephaestus route for long builds after verifying its availability. Do not spend hours on a blind local build.
+- For a narrow fix, use the verification rules above. An unchanged host drvPath needs no new host build.
+- Inspect unexpectedly heavy uncached dependencies. Use the build location below; an unavailable runner blocks only that build step, not the rest of the assignment. Keep independently reversible work moving.
 - A noncritical post-switch application/service failure should be repaired on the already-tested system when safe. Do not turn that into a new broad upgrade, discard the tested candidate, or repeat unrelated checks. Report actual activation and remaining failures separately.
 - For data migrations, perform one representative pilot and independent integrity/exclusion proof, then serial focused per-directory checks. Skip active projects; preserve files, sources, saves and evidence.
 
