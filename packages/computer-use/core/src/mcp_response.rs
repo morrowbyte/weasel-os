@@ -347,6 +347,7 @@ const FIRST: &[&str] = &[
     "schema",
     "task_id",
     "status",
+    "recovery",
     "error",
     "input_conflict",
     "completed_actions",

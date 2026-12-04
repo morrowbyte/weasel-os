@@ -823,6 +823,42 @@ fn walk_visible_window(
     }
     result
 }
+/// Scope the window by its exact title across all distinct roots owned by the
+/// compositor PID, never by whichever application root was registered first.
+fn select_window<'a>(
+    windows: &'a [Node],
+    title: &str,
+    root_count: usize,
+    single_window: bool,
+    discovery_complete: bool,
+) -> R<&'a Node> {
+    if root_count > 1 && !discovery_complete {
+        return Err("AT-SPI could not inspect every same-PID top-level root; exact window and modal coverage are uncertain".into());
+    }
+    let matches: Vec<_> = windows.iter()
+        .filter(|node| !title.is_empty() && node.name == title)
+        .collect();
+    if let [window] = matches.as_slice() {
+        return Ok(window);
+    }
+    // Preserve the established single-window fallback, but do not use it to
+    // disambiguate registrations from a shared multi-root process.
+    if matches.is_empty() && root_count == 1 && single_window && windows.len() == 1 {
+        return Ok(&windows[0]);
+    }
+    Err(format!("Exact AT-SPI window mapping is ambiguous (title matches {}, windows {}); no application-wide mutation allowed",matches.len(),windows.len()))
+}
+
+fn visible_modal_objects<'a>(nodes: impl Iterator<Item = &'a Node>) -> Vec<Object> {
+    let mut modals: Vec<Object> = nodes
+        .filter(|n| state(&n.states, 25) && (state(&n.states, 16) || n.role.eq_ignore_ascii_case("dialog")))
+        .map(|n| n.object.clone())
+        .collect();
+    modals.sort_by(|a, b| (&a.bus, &a.path).cmp(&(&b.bus, &b.path)));
+    modals.dedup();
+    modals
+}
+
 fn observe(
     conn: &Connection,
     pid: u32,
@@ -838,47 +874,53 @@ fn observe(
         path: "/org/a11y/atspi/accessible/root".into(),
     };
     let mut apps = Vec::new();
+    let mut unique_apps = HashSet::new();
     for application in children(conn, &registry)? {
-        if owner_pid(conn, &application.bus).ok() == Some(pid) {
+        if unique_apps.insert(application.clone()) && owner_pid(conn, &application.bus).ok() == Some(pid) {
             apps.push(application);
         }
     }
-    if apps.len() != 1 {
-        return Err(format!(
-            "AT-SPI requires exactly one application bus owned by requested PID; found {}",
-            apps.len()
-        ));
+    if apps.is_empty() {
+        return Err("No AT-SPI application root is owned by the requested PID".into());
     }
-    let application = apps.remove(0);
     let mut windows = Vec::new();
     let mut discovery_complete = true;
     let mut discovery_reasons = IncompleteReasons::default();
-    for obj in children(conn, &application)? {
+    'discover: for application in &apps {
         if started.elapsed() > OBSERVE_DEADLINE {
             discovery_reasons.window_discovery_deadline_cutoffs += 1;
             discovery_complete = false;
             break;
         }
-        match read_node(conn, obj, Some(application.clone()), 0) {
-            Ok(node) => {
-                if is_window(&node) {
-                    windows.push(node);
-                }
-            }
+        let siblings = match children(conn, application) {
+            Ok(siblings) => siblings,
+            Err(error) if apps.len() == 1 => return Err(error),
             Err(_) => {
                 discovery_reasons.window_discovery_read_errors += 1;
                 discovery_complete = false;
+                continue;
+            }
+        };
+        for obj in siblings {
+            if started.elapsed() > OBSERVE_DEADLINE {
+                discovery_reasons.window_discovery_deadline_cutoffs += 1;
+                discovery_complete = false;
+                break 'discover;
+            }
+            match read_node(conn, obj, Some(application.clone()), 0) {
+                Ok(node) if is_window(&node) => windows.push(node),
+                Ok(_) => {}
+                Err(_) => {
+                    discovery_reasons.window_discovery_read_errors += 1;
+                    discovery_complete = false;
+                }
             }
         }
     }
-    let matches: Vec<&Node> = windows.iter().filter(|node| node.name == title).collect();
-    let window = if matches.len() == 1 {
-        matches[0].object.clone()
-    } else if matches.is_empty() && single_window && windows.len() == 1 {
-        windows[0].object.clone()
-    } else {
-        return Err(format!("Exact AT-SPI window mapping is ambiguous (title matches {}, windows {}); no application-wide mutation allowed",matches.len(),windows.len()));
-    };
+    let selected = select_window(&windows, title, apps.len(), single_window, discovery_complete)?;
+    let application = selected.parent.clone().ok_or("Selected AT-SPI window lacks an application root")?;
+    let window = selected.object.clone();
+    let sole_window_fallback_allowed = apps.len() == 1 && single_window;
     let walked = walk_visible_window(
         window.clone(),
         application.clone(),
@@ -908,19 +950,10 @@ fn observe(
         effective_deadline_ms: OBSERVE_DEADLINE.as_millis() as u64,
         incomplete_reasons,
     });
-    // A modal can be a sibling application top-level, outside the selected
-    // window subtree. Include these too so background AX cannot bypass it.
-    let mut visible_modals: Vec<Object> = windows
-        .iter()
-        .chain(nodes.iter())
-        .filter(|n| {
-            state(&n.states, 25) && (state(&n.states, 16) || n.role.to_lowercase() == "dialog")
-        })
-        .map(|n| n.object.clone())
-        .collect();
-    visible_modals.sort_by(|a, b| (&a.bus, &a.path).cmp(&(&b.bus, &b.path)));
-    visible_modals.dedup();
-    Ok(Snapshot{pid,requested_title:title.into(),application,window,nodes,complete,visible_modals,semantic_scope:"exact selected AT-SPI window root plus SHOWING descendants under SHOWING ancestors; non-SHOWING and protected branches excluded. Completeness covers only this defined visible scope, not omitted descendants, hidden tabs or the whole application. Correct bridge SHOWING ancestry is required; immediate contradictions fail closed. Sibling top-level showing modal guards remain. Targets use unique-owner D-Bus object references, never integer indices".into(),sole_window_fallback_allowed:single_window,bus_guid:conn.server_guid().into(),max_nodes,max_depth,visibility_traversal:walked.statistics,traversal_diagnostics})
+    // Scan modals from ALL verified same-PID roots, not only the selected
+    // window's bridge. A second registry root does not bypass modality.
+    let visible_modals = visible_modal_objects(windows.iter().chain(nodes.iter()));
+    Ok(Snapshot{pid,requested_title:title.into(),application,window,nodes,complete,visible_modals,semantic_scope:"exact selected AT-SPI window root plus SHOWING descendants under SHOWING ancestors; non-SHOWING and protected branches excluded. Completeness covers only this defined visible scope, not omitted descendants, hidden tabs or the whole application. Correct bridge SHOWING ancestry is required; immediate contradictions fail closed. Same-PID top-level showing modal guards remain. Targets use unique-owner D-Bus object references, never integer indices".into(),sole_window_fallback_allowed,bus_guid:conn.server_guid().into(),max_nodes,max_depth,visibility_traversal:walked.statistics,traversal_diagnostics})
 }
 fn revalidate(
     conn: &Connection,
@@ -1030,8 +1063,10 @@ fn revalidate(
     if fresh.visibility_traversal.definition != snapshot.visibility_traversal.definition {
         return Err("Fresh semantic traversal definition differs; mutation refused".into());
     }
-    if fresh.window != snapshot.window || fresh.visible_modals != snapshot.visible_modals {
-        return Err("Target window or visible modal set changed; observe again".into());
+    if fresh.window != snapshot.window || fresh.application != snapshot.application
+        || fresh.visible_modals != snapshot.visible_modals
+    {
+        return Err("Target window, application root or visible modal set changed; observe again".into());
     }
     let context = |nodes: &[Node]| {
         let mut fields:Vec<Value>=nodes.iter().filter(|n|state(&n.states,25)).map(|n|json!({"object":n.object,"role_id":n.role_id,"name":n.name,"description":n.description,"interfaces":n.interfaces,"visible_text":if target_edit_text_precondition&&n.object==*object{None}else{n.text_excerpt.as_ref()}})).collect();
@@ -1268,6 +1303,43 @@ mod visible_scope_tests {
             text_selection: None,
         }
     }
+    #[test]
+    fn multi_root_selects_the_single_exact_window_and_preserves_cross_root_modals() {
+        let mut predator = node("Cartesia", true, false);
+        predator.role = "frame".into();
+        predator.parent = Some(object("predator_root"));
+
+        let mut asus = node("YouTube", true, false);
+        asus.role = "frame".into();
+        asus.parent = Some(Object { bus: ":1.124".into(), path: "/test/asus_root".into() });
+        asus.object.bus = ":1.124".into();
+
+        let mut modal = node("ASUS_dialog", true, false);
+        modal.role = "dialog".into();
+        modal.parent = asus.parent.clone();
+        modal.object.bus = asus.object.bus.clone();
+
+        // Other registration is listed first; the result must not depend on order.
+        let windows = [asus, modal.clone(), predator.clone()];
+        let selected = select_window(&windows, "Cartesia", 2, false, true).unwrap();
+        assert_eq!(selected.object, predator.object);
+        assert_eq!(selected.parent, predator.parent);
+        assert_eq!(visible_modal_objects(windows.iter()), vec![modal.object]);
+    }
+
+    #[test]
+    fn multi_root_rejects_duplicate_missing_empty_and_incomplete_identity() {
+        let predator = node("Cartesia", true, false);
+        let mut duplicate = predator.clone();
+        duplicate.object.bus = ":1.124".into();
+        assert!(select_window(&[predator.clone(), duplicate], "Cartesia", 2, false, true).is_err());
+        assert!(select_window(&[predator.clone()], "missing", 2, true, true).is_err());
+        assert!(select_window(&[predator.clone()], "", 2, true, true).is_err());
+        assert!(select_window(&[predator.clone()], "Cartesia", 2, false, false).is_err());
+        assert_eq!(select_window(&[predator.clone()], "legacy missing title", 1, true, true).unwrap().object,
+            predator.object, "legacy unique physical/window fallback remains for exactly one root");
+    }
+
     fn walk(
         nodes: Vec<Node>,
         edges: &[(&str, &[&str])],

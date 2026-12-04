@@ -2256,6 +2256,7 @@ fn validate_background_semantic_inventory(obs: &Observation, target: &Value,
     };
     exact(&obs.windows)?;
     let current = exact(windows)?;
+    resolve_semantic_window(windows, id)?;
     if current["is_focused"] == true && physical_input_changed {
         return Err("Physical input overlaps this exact target window; refresh its state before another action".into());
     }
@@ -2658,20 +2659,39 @@ fn execute(
     check_epoch(state, Some(epoch))
 }
 
+/// A released input collision is an expected batch result, not a tool outage
+/// or a cancellation of the user's task. Preserve every partial-effect receipt.
+fn mark_batch_recovery(data: &mut Value) -> bool {
+    if data["status"] != "input_conflict"
+        || data["actor_release_confirmed"] != true
+        || data["takeover_latched"] != false
+    {
+        return false;
+    }
+    data["recovery"] = json!({
+        "scope": "batch",
+        "next": "reobserve_and_continue",
+        "task_canceled": false,
+        "message": "Ordinary user input interrupted only this batch. Verify the effects, wait for release, and continue the unfinished step from a fresh observation in the same task. Do not ask for takeover or replay completed effects."
+    });
+    true
+}
+
 fn act(state: &State, args: &Value, epoch: u64) -> R<Value> {
     let result = match act_inner(state, args, epoch) {
         // Generation failures that happen before the active writer is installed
         // have no dispatched effects. In-flight conflicts are reported by the
         // inner batch together with its actual effects and release receipt.
         Err(error) if error.starts_with("Ordinary physical input changed the desktop;") => {
-            let data = json!({"schema":1,"task_id":args.get("task_id"),"status":"input_conflict","input_conflict":true,"input_generation":state.input_policy.generation(),"completed_actions":0,"requested_actions":args["actions"].as_array().map(Vec::len),"effects":[],"error":error,"actor_release_confirmed":state.release_confirmed.load(Ordering::SeqCst),"takeover_latched":state.takeover.load(Ordering::SeqCst),"fresh_observation_required":true,"automatic_replay":false,"verification":"No action from this batch dispatched. Wait for any other writer to release, obtain a fresh observation and deliberately continue."});
+            let mut data = json!({"schema":1,"task_id":args.get("task_id"),"status":"input_conflict","input_conflict":true,"input_generation":state.input_policy.generation(),"completed_actions":0,"requested_actions":args["actions"].as_array().map(Vec::len),"effects":[],"error":error,"actor_release_confirmed":state.release_confirmed.load(Ordering::SeqCst),"takeover_latched":state.takeover.load(Ordering::SeqCst),"fresh_observation_required":true,"automatic_replay":false,"verification":"No action from this batch dispatched. Wait for any other writer to release, obtain a fresh observation and deliberately continue."});
+            let recoverable = mark_batch_recovery(&mut data);
             record(state, "input_conflict", data.clone());
             *state
                 .last_result
                 .lock()
                 .map_err(|_| "Last result state poisoned")? = data.clone();
             let mut result = text_result(data);
-            result["isError"] = json!(true);
+            result["isError"] = json!(!recoverable);
             Ok(result)
         }
         result => result,
@@ -3087,13 +3107,14 @@ fn act_inner(state: &State, args: &Value, epoch: u64) -> R<Value> {
             }
         }
     }
+    let recoverable = mark_batch_recovery(&mut data);
     *state
         .last_result
         .lock()
         .map_err(|_| "Last result state poisoned")? = data.clone();
     let failed = data["status"] == "failed"
         || data["status"] == "canceled"
-        || data["status"] == "input_conflict";
+        || (data["status"] == "input_conflict" && !recoverable);
     let mut result = text_result(data);
     result["isError"] = json!(failed);
     result["content"]
@@ -3194,6 +3215,23 @@ fn semantic(state: &State, args: &Value) -> R<Value> {
     ))
 }
 
+fn resolve_semantic_window(windows: &Value, id: u64) -> R<(&Value, bool)> {
+    let inventory = windows.as_array().ok_or("Niri window inventory unavailable")?;
+    let mut candidates = inventory.iter().filter(|w| w["id"].as_u64() == Some(id));
+    let target = candidates.next().ok_or("Requested Niri window disappeared")?;
+    if candidates.next().is_some() {
+        return Err("Niri returned an ambiguous window ID".into());
+    }
+    let pid = target["pid"].as_u64().ok_or("Niri target has no PID")?;
+    let title = target["title"].as_str().unwrap_or("");
+    let mut siblings = inventory.iter().filter(|w| w["pid"].as_u64() == Some(pid));
+    if siblings.clone().filter(|w| w["title"].as_str().unwrap_or("") == title).count() != 1 {
+        return Err("Niri has multiple same-PID windows with the requested title; exact AT-SPI mapping is ambiguous".into());
+    }
+    let sole_window = siblings.nth(1).is_none();
+    Ok((target, sole_window))
+}
+
 fn semantic_direct(state: &State, args: &Value) -> R<Value> {
     state.observation_policy.require_enabled()?;
     let started = Instant::now();
@@ -3211,16 +3249,10 @@ fn semantic_direct(state: &State, args: &Value) -> R<Value> {
     };
     let input_generation = state.input_policy.generation();
     let windows = niri_epoch(state, "windows", Some(epoch))?;
-    let window = windows
-        .as_array()
-        .and_then(|ws| ws.iter().find(|w| w["id"].as_u64() == Some(id)))
-        .cloned()
-        .ok_or("Requested Niri window disappeared")?;
+    let (window, sole_window) = resolve_semantic_window(&windows, id)?;
+    let window = window.clone();
     let pid = window["pid"].as_u64().ok_or("Niri target has no PID")?;
     let title = window["title"].as_str().unwrap_or("");
-    let sole_window = windows
-        .as_array()
-        .is_some_and(|ws| ws.iter().filter(|w| w["pid"].as_u64() == Some(pid)).count() == 1);
     let raw = atspi_helper(
         state,
         json!({"operation":"observe","pid":pid,"title":title,"single_window":sole_window,"max_nodes":args["max_elements"].as_u64().unwrap_or(1000).clamp(1,1000),"max_depth":args["max_depth"].as_u64().unwrap_or(40).clamp(1,40),"include_text_selection":args["include_text_selection"].as_bool()==Some(true)}),
@@ -3228,11 +3260,11 @@ fn semantic_direct(state: &State, args: &Value) -> R<Value> {
     )?;
     let snapshot: atspi::Snapshot = serde_json::from_value(raw["snapshot"].clone())
         .map_err(|e| format!("Direct semantic snapshot invalid: {e}"))?;
-    if niri_epoch(state, "windows", Some(epoch))?
-        .as_array()
-        .and_then(|ws| ws.iter().find(|w| w["id"].as_u64() == Some(id)))
-        .map(identity)
-        != Some(identity(&window))
+    let current_windows = niri_epoch(state, "windows", Some(epoch))?;
+    let (current, still_sole) = resolve_semantic_window(&current_windows, id)?;
+    if identity(current) != identity(&window)
+        || current["title"] != window["title"]
+        || (snapshot.sole_window_fallback_allowed && !still_sole)
     {
         return Err("Niri target changed during semantic capture; reobserve".into());
     }
@@ -4305,7 +4337,7 @@ fn tools() -> Value {
       {"name":"desktop_observe","description":"Capture one actual laptop output via grim at scale1, plus Niri identities. Startup capture_not_attempted=true is expected and permits this first read-only observation. Input always requires accepted fresh observation and action_ready; prior successful capture is not a prerequisite for authorized startup resume. Optional crop uses full-output screenshot pixels x/y/width/height; action x/y then use local pixels of the displayed crop. Core translates crop origin; NEVER add compositor output origin. Actual PNG size can differ from Niri logical size by rounding. Observation expires in60seconds; identity/geometry and fresh target-region guards still run. Observe after focus/workspace/layout changes. include_image=false returns private PNG reference only.","inputSchema":{"type":"object","properties":{"output":{"type":"string"},"include_image":{"type":"boolean"},"crop":crop}}},
       {"name":"desktop_semantic","description":"Read fresh Cua AT-SPI elements for a Niri window. Maps only unique actual PID+title; synthetic Cua IDs are never guessed. Query filters returned elements. Accessibility bounds are app-local and NOT screenshot coordinates; do not directly click them without calibrated mapping. Limited/root-only trees require visual fallback.","inputSchema":{"type":"object","properties":{"window_id":{"type":"integer"},"query":{"type":"string"},"max_elements":{"type":"integer"},"max_depth":{"type":"integer"}},"required":["window_id"]}},
       {"name":"desktop_semantic_direct","description":"Read exact-window AT-SPI labels/tree even during ordinary physical activity or held controls. Set background=true for direct click/set_value on a visible target without moving the pointer or requesting focus; unrelated physical input does not invalidate those handles. Original object/context, target output and Escape are still checked; an app may itself change focus after an action. Returns original/current input generation and explicit input/action readiness. Non-actionable or incomplete snapshots issue no handles (focus/click/set_value=false); obtain a fresh complete snapshot after controls release. Only daemon-owned handles from actionable complete snapshots may be used with desktop_act semantic_set_value, semantic_click or standalone semantic_focus. focusable/FOCUSED flags attest element keyboard focus separately from Niri window focus; semantic_focus requires fresh complete semantics and verifies FOCUSED on the same exact object before returning focus_verified. Reobserve and requery semantics before later keyboard input. No raw object/index/Cua tokens and no pixel fallback. Native GTK candidates need live acceptance; missing/incomplete bridges use visual typed actions.","inputSchema":{"type":"object","properties":{"window_id":{"type":"integer"},"query":{"type":"string"},"max_elements":{"type":"integer"},"max_depth":{"type":"integer"},"background":{"type":"boolean","description":"Object-targeted click/edit on a visible target window without requesting focus or moving the pointer; no pointer, clipboard, keyboard or focus fallback."},"include_text_selection":{"type":"boolean","description":"Opt-in bounded selection readback for at most one showing enabled FOCUSED unprotected Text object; unicode codepoint [start,end). Explicit available/unsupported/error, no input authority; check fresh generation, complete tree and text identity separately."}},"required":["window_id"]}},
-      {"name":"desktop_act","description":"Standalone launch_app(app:zed|chrome), editor_open_project(project:jarvis) and editor_open_file(project:jarvis,relative_path) spawn pinned isolated apps on the observed active output. OS spawn ACK is not UI success; uncertain spawn requires verification, no auto retry. Single-writer typed desktop actions against fresh observation. With a live task indicator, every call must include that exact task_id; old, ended or mismatched task identities are refused, while multiple batches in the same live scope are allowed. Rejects changed focus/geometry/scaling or changed pixels near pointer targets. x/y are local to displayed screenshot/crop. Every move/click/scroll/drag requires the displayed view to be at most1200 pixels on each axis; an oversized view rejects the whole batch before any input, queue admission or device preparation. Capture a fresh target crop and use its crop-local coordinates. Full images remain usable for overview, focus, keys and semantics. Focus must be standalone. close_window(window_id) is standalone with the same top-level window_id, exact fresh focused target/title/output; caller proves task ownership and safe saved state. Explicit close request acknowledgement is not window disappearance; inspect fresh inventory and any save modal. No PID kill or blind cleanup. Unknown or misplaced fields for an action kind reject the whole batch before input; restore_clipboard belongs only to paste, while type always preserves the prior selection. By default observe_after=true returns a new after_observation ID and image in this same response after dispatch/release and a bounded80ms defaultsettle wait; settle_ms=0..1000 can adjust. Use it for the next act and inspect expected result. A slow/unchanged frame needs another observation/semantic check, not repetition of toggle input. include_image=false omits its image. Acknowledgement is not UI success. Type text_method=auto uses clipboard for known Electron IDs (code/T3) and >1000-character text, keyboard for shorter text in other apps; explicit keyboard/clipboard are available. Electron wtype Unicode is unreliable on this laptop. Clipboard preserves supported text/rich app payloads and original Chromium provenance in bounded RAM from one offer, normalizes duplicate MIME names, omits SAVE_TARGETS and SAME_APP GTK_TEXT_BUFFER_CONTENTS transport markers, preserves serialized GTK rich text, and keeps a separate source holder across actor restarts. Unsupported/sensitive/oversized formats refuse before replacement. Own-source check runs after layout/keymap/window validation and before the first paste modifier press; ownership can still change between reply and input because Wayland has no atomic selection-check-and-paste. No restore after takeover/cancel/ownership loss. Scroll dx/dy are discrete wheel steps (integer -100..100), not pixels; positive dx moves right and positive dy moves down. Smooth-scroll animation needs another fresh observation/settle check before reusing visual targets. Keys are modifiers first e.g.[ctrl,l],[Return]. Explicit key_scope=compositor and Super/meta/logo chords use an owned persistent direct-uinput device because this Niri25.11 Wayland virtual keyboard bypasses compositor bindings; Ctrl/app chords retain the Wayland transport. A fresh proxy check requires backend routing_revision=2 and binds session/epoch/observation before forwarding a global batch; an older backend is refused. Missing permission/takeover monitor/compositor device-open evidence refuses the complete batch before input. Creating the own device is a capability side effect. A kernel input acknowledgement does not verify Niri/UI acceptance; inspect the fresh result. No automatic input fallback. Direct semantic_set_value(handle_id,text,expected_text optional) replaces exact editable contents; semantic_click(handle_id,action_name from direct tree) invokes only AT-SPI named action. Both freshly revalidate context and have no input fallback. Standalone semantic_focus(handle_id) uses Component.GrabFocus, then repeats exact object/window/context validation and freshly queries FOCUSED; acceptance alone is not focus_verified. It sends no keyboard input or fallback. Reobserve and requery the exact focused object before keyboard input. Batch stable edits/shortcuts when intermediate states cannot invalidate later targets; changed-target actions need fresh observation. When observation is disabled, obtain desktop_blind_target first: only explicit keyboard text (printable ASCII, at most256 bytes), a narrow app-key allowlist and waits up to250ms are accepted with observe_after=false and include_image=false. Auto text, paste, clipboard shortcuts, pointer, AT-SPI, focus, close and launch are refused. The private batch deadline is at most8000ms. Input acknowledgement is never content verification.","inputSchema":{"type":"object","properties":{"observation_id":{"type":"string"},"window_id":{"type":"integer"},"task_id":{"type":"string"},"timeout_ms":{"type":"integer","minimum":100,"maximum":120000,"description":"Whole batch deadline; release cleanup follows timeout."},"observe_after":{"type":"boolean","default":true},"include_image":{"type":"boolean","default":true},"settle_ms":{"type":"integer","default":80,"minimum":0,"maximum":1000,"description":"Post-action wait before capture; reobserve slow states, never replay blindly."},"actions":{"type":"array","items":action,"minItems":1,"maxItems":32}},"required":["observation_id","actions","task_id"]}},
+      {"name":"desktop_act","description":"Standalone launch_app(app:zed|chrome), editor_open_project(project:jarvis) and editor_open_file(project:jarvis,relative_path) spawn pinned isolated apps on the observed active output. OS spawn ACK is not UI success; uncertain spawn requires verification, no auto retry. Single-writer typed desktop actions against fresh observation. A released ordinary-input conflict returns status=input_conflict and recovery.next=reobserve_and_continue; verify effects, reobserve and continue the unfinished step in the same task without asking for takeover. Explicit cancellation still stops the task. With a live task indicator, every call must include that exact task_id; old, ended or mismatched task identities are refused, while multiple batches in the same live scope are allowed. Rejects changed focus/geometry/scaling or changed pixels near pointer targets. x/y are local to displayed screenshot/crop. Every move/click/scroll/drag requires the displayed view to be at most1200 pixels on each axis; an oversized view rejects the whole batch before any input, queue admission or device preparation. Capture a fresh target crop and use its crop-local coordinates. Full images remain usable for overview, focus, keys and semantics. Focus must be standalone. close_window(window_id) is standalone with the same top-level window_id, exact fresh focused target/title/output; caller proves task ownership and safe saved state. Explicit close request acknowledgement is not window disappearance; inspect fresh inventory and any save modal. No PID kill or blind cleanup. Unknown or misplaced fields for an action kind reject the whole batch before input; restore_clipboard belongs only to paste, while type always preserves the prior selection. By default observe_after=true returns a new after_observation ID and image in this same response after dispatch/release and a bounded80ms defaultsettle wait; settle_ms=0..1000 can adjust. Use it for the next act and inspect expected result. A slow/unchanged frame needs another observation/semantic check, not repetition of toggle input. include_image=false omits its image. Acknowledgement is not UI success. Type text_method=auto uses clipboard for known Electron IDs (code/T3) and >1000-character text, keyboard for shorter text in other apps; explicit keyboard/clipboard are available. Electron wtype Unicode is unreliable on this laptop. Clipboard preserves supported text/rich app payloads and original Chromium provenance in bounded RAM from one offer, normalizes duplicate MIME names, omits SAVE_TARGETS and SAME_APP GTK_TEXT_BUFFER_CONTENTS transport markers, preserves serialized GTK rich text, and keeps a separate source holder across actor restarts. Unsupported/sensitive/oversized formats refuse before replacement. Own-source check runs after layout/keymap/window validation and before the first paste modifier press; ownership can still change between reply and input because Wayland has no atomic selection-check-and-paste. No restore after takeover/cancel/ownership loss. Scroll dx/dy are discrete wheel steps (integer -100..100), not pixels; positive dx moves right and positive dy moves down. Smooth-scroll animation needs another fresh observation/settle check before reusing visual targets. Keys are modifiers first e.g.[ctrl,l],[Return]. Explicit key_scope=compositor and Super/meta/logo chords use an owned persistent direct-uinput device because this Niri25.11 Wayland virtual keyboard bypasses compositor bindings; Ctrl/app chords retain the Wayland transport. A fresh proxy check requires backend routing_revision=2 and binds session/epoch/observation before forwarding a global batch; an older backend is refused. Missing permission/takeover monitor/compositor device-open evidence refuses the complete batch before input. Creating the own device is a capability side effect. A kernel input acknowledgement does not verify Niri/UI acceptance; inspect the fresh result. No automatic input fallback. Direct semantic_set_value(handle_id,text,expected_text optional) replaces exact editable contents; semantic_click(handle_id,action_name from direct tree) invokes only AT-SPI named action. Both freshly revalidate context and have no input fallback. Standalone semantic_focus(handle_id) uses Component.GrabFocus, then repeats exact object/window/context validation and freshly queries FOCUSED; acceptance alone is not focus_verified. It sends no keyboard input or fallback. Reobserve and requery the exact focused object before keyboard input. Batch stable edits/shortcuts when intermediate states cannot invalidate later targets; changed-target actions need fresh observation. When observation is disabled, obtain desktop_blind_target first: only explicit keyboard text (printable ASCII, at most256 bytes), a narrow app-key allowlist and waits up to250ms are accepted with observe_after=false and include_image=false. Auto text, paste, clipboard shortcuts, pointer, AT-SPI, focus, close and launch are refused. The private batch deadline is at most8000ms. Input acknowledgement is never content verification.","inputSchema":{"type":"object","properties":{"observation_id":{"type":"string"},"window_id":{"type":"integer"},"task_id":{"type":"string"},"timeout_ms":{"type":"integer","minimum":100,"maximum":120000,"description":"Whole batch deadline; release cleanup follows timeout."},"observe_after":{"type":"boolean","default":true},"include_image":{"type":"boolean","default":true},"settle_ms":{"type":"integer","default":80,"minimum":0,"maximum":1000,"description":"Post-action wait before capture; reobserve slow states, never replay blindly."},"actions":{"type":"array","items":action,"minItems":1,"maxItems":32}},"required":["observation_id","actions","task_id"]}},
       {"name":"desktop_cancel","description":"Priority epoch cancellation independent of actor lock. Pending batches stop; held buttons release. Already-dispatched effects remain. Wait for desktop_status active=null and actor_release_confirmed=true for full release.","inputSchema":{"type":"object","properties":{}}},
       {"name":"desktop_takeover","description":"Explicit human desktop takeover, persists its cause across backend restarts and latches refusal of future actions and cancels queued/active automation. Physical Escape cancels only queued/preparing/running work or a live task-indicator scope without latching future tasks; idle Escape only invalidates stale observations. Ordinary input invalidates stale observations and releases a conflicting batch without latching takeover. Wait active=null and actor_release_confirmed=true for full release. desktop_resume then fresh observation is required.","inputSchema":{"type":"object","properties":{}}},
       {"name":"desktop_recover_release","description":"Explicit bounded recovery of unconfirmed release/receipt on existing owned actuators only. Refuses if writer busy, active task or queue nonempty. Sends only releases of owned held buttons/keys and receipt sync, no press/move/device creation/action replay, no epoch/latch/cause reset, no automatic resume. May finalize effects of already-held input. Default1500ms, maximum2000ms shared budget. Failure remains unconfirmed; original last_result preserved. Success invalidates old observations/semantic handles and requires fresh capture; inspect status queue and follow human return-of-control policy before resume.","inputSchema":{"type":"object","properties":{"timeout_ms":{"type":"integer","minimum":200,"maximum":2000,"default":1500}},"additionalProperties":false}},
@@ -6358,6 +6390,21 @@ mod release_recovery_tests {
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]
+    fn semantic_mapping_keeps_predator_distinct_from_same_process_asus_window() {
+        let mut inventory = json!([
+            {"id":20, "pid":40513, "title":"Subscription | Cartesia — Zen Browser"},
+            {"id":21, "pid":40513, "title":"YouTube — Zen Browser"},
+            {"id":22, "pid":40514, "title":"Subscription | Cartesia — Zen Browser"}
+        ]);
+        let (target, sole) = resolve_semantic_window(&inventory, 20).unwrap();
+        assert_eq!(target["id"], 20);
+        assert!(!sole);
+        inventory[1]["title"] = inventory[0]["title"].clone();
+        assert!(resolve_semantic_window(&inventory, 20).unwrap_err().contains("same-PID"));
+        assert!(resolve_semantic_window(&inventory, 42).unwrap_err().contains("disappeared"));
+    }
+
+    #[test]
     fn cooperative_idle_activity_preserves_epoch_and_refuses_stale_batch_without_input() {
         let (state, dir) = cooperative_fixture("cooperative-stale");
         physical_activity(&state, false, false);
@@ -6369,8 +6416,11 @@ mod release_recovery_tests {
             "idle request remains usable"
         );
         let result = act(&state, &json!({"observation_id":"cloned-before-recovery","actions":[{"kind":"wait","ms":1}],"observe_after":false}), 77).unwrap();
+        assert_eq!(result["isError"], false, "ordinary contention is a normal batch outcome");
         let data = result_data(&result);
         assert_eq!(data["status"], "input_conflict");
+        assert_eq!(data["recovery"]["scope"], "batch");
+        assert_eq!(data["recovery"]["next"], "reobserve_and_continue");
         assert_eq!(data["completed_actions"], 0);
         assert_eq!(data["effects"], json!([]));
         assert_eq!(data["takeover_latched"], false);
@@ -6397,12 +6447,41 @@ mod release_recovery_tests {
     #[test]
     fn cooperative_active_conflict_releases_stops_pending_actions_and_fresh_work_needs_no_resume() {
         let (state, dir) = cooperative_fixture("cooperative-active");
+        let path = dir.join("indicator.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let raw = fs::read_to_string("/proc/self/stat").unwrap();
+        let start_ticks = raw.rsplit_once(") ").unwrap().1
+            .split_whitespace().nth(19).unwrap().parse().unwrap();
+        let owner = ScopeProcess { pid: std::process::id(), start_ticks };
+        state.task_scopes.lock().unwrap().insert("same-user-task".into(), TaskScope {
+            expires: Instant::now() + Duration::from_secs(10),
+            owner_processes: Some([owner.clone(), owner]),
+            epoch: 77,
+            scope_token: Some("test-owner".into()),
+            indicator_socket: Some(path),
+        });
+        let indicator = thread::spawn(move || {
+            for phase in ["active", "release", "active", "release"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = String::new();
+                BufReader::new(stream.try_clone().unwrap()).read_line(&mut request).unwrap();
+                let mut reply: Value = serde_json::from_str(&request).unwrap();
+                assert_eq!(reply["task_id"], "same-user-task");
+                assert_eq!(reply["phase"], phase);
+                reply["ok"] = json!(true);
+                writeln!(stream, "{reply}").unwrap();
+            }
+        });
         let timer = activity_after_writer_active(state.clone(), false, 1);
         let start = Instant::now();
-        let result = act(&state, &json!({"observation_id":"cloned-before-recovery","actions":[{"kind":"wait","ms":1},{"kind":"wait","ms":2000},{"kind":"wait","ms":1}],"observe_after":false}), 77).unwrap();
+        let result = act(&state, &json!({"task_id":"same-user-task","observation_id":"cloned-before-recovery","actions":[{"kind":"wait","ms":1},{"kind":"wait","ms":2000},{"kind":"wait","ms":1}],"observe_after":false}), 77).unwrap();
         timer.join().unwrap();
+        assert_eq!(result["isError"], false);
         let data = result_data(&result);
         assert_eq!(data["status"], "input_conflict");
+        assert_eq!(data["recovery"]["scope"], "batch");
+        assert_eq!(data["recovery"]["next"], "reobserve_and_continue");
+        assert_eq!(data["recovery"]["task_canceled"], false);
         assert_eq!(data["completed_actions"], 1);
         assert!(
             data["effects"].as_array().unwrap().len() <= 2,
@@ -6426,9 +6505,12 @@ mod release_recovery_tests {
             .lock()
             .unwrap()
             .insert(fresh.id.clone(), fresh);
-        let recovered = act(&state, &json!({"observation_id":"fresh-after-ordinary-input","actions":[{"kind":"wait","ms":1}],"observe_after":false}), 77).unwrap();
+        let recovered = act(&state, &json!({"task_id":"same-user-task","observation_id":"fresh-after-ordinary-input","actions":[{"kind":"wait","ms":1}],"observe_after":false}), 77).unwrap();
         assert_eq!(result_data(&recovered)["status"], "dispatched");
+        assert_eq!(result_data(&recovered)["task_id"], "same-user-task");
         assert_eq!(result_data(&recovered)["completed_actions"], 1);
+        assert!(action_scope_still_live(&state, "same-user-task"));
+        indicator.join().unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]
@@ -6437,8 +6519,10 @@ mod release_recovery_tests {
         let timer = activity_after_writer_active(state.clone(), true, 0);
         let result = act(&state, &json!({"task_id":"stopped-active","observation_id":"cloned-before-recovery","actions":[{"kind":"wait","ms":2000},{"kind":"wait","ms":1}],"observe_after":false}), 77).unwrap();
         timer.join().unwrap();
+        assert_eq!(result["isError"], true, "explicit Stop is not a recoverable conflict");
         let data = result_data(&result);
         assert_eq!(data["status"], "canceled");
+        assert!(data.get("recovery").is_none());
         assert_eq!(data["actor_release_confirmed"], true);
         assert_eq!(data["takeover_latched"], false);
         assert!(data["completed_actions"].as_u64().unwrap() < 2);
@@ -6453,7 +6537,7 @@ mod release_recovery_tests {
         assert_eq!(epoch, 78);
         let stale_call = json!({"task_id":"fresh-active","observation_id":"cloned-before-recovery","actions":[{"kind":"wait","ms":0}],"observe_after":false});
         let stale = act(&state, &stale_call, epoch).unwrap();
-        assert_eq!(stale["isError"], true);
+        assert_eq!(stale["isError"], false, "the attempted new task got a batch-only stale-target result");
         assert_eq!(result_data(&stale)["status"], "input_conflict", "stale observations refuse before admission or dispatch");
         let mut fresh = obs(&dir);
         fresh.id = "after-escape".into();
