@@ -40,6 +40,10 @@ class ContextTest(unittest.TestCase):
             self.assertIn("do not wait for a daily location answer", context)
             self.assertIn("stopped batch, delegation or temporary resource limit is not a finished task", context)
             self.assertIn("Do not use Blacksmith unless authorized for this task.", context)
+            self.assertIn("Name any requested work that remains unfinished", context)
+            self.assertIn("process recaps; if asked about exclusions", context)
+            self.assertIn("shrink the delivered outcome", context)
+            self.assertIn("whole affected user journey in the running product", context)
 
             self.assertEqual(configure(home, check=True), 0)
             self.assertEqual(configure(home), 0)
