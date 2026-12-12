@@ -1639,3 +1639,5 @@ Saved the already-live GTK3/GTK4 DMS-generated colors and comment-only DMS windo
 - Required before submission: all host evaluations, flake checks, the complete laptop build, changed critical app probes, closure inventory and session preservation. Build, activation and background completion require their own receipts.
 
 - 2026-12-04: Removed the recurring build-location approval loop from the generated shared Codex context, preserved project-specific budgets, and made recovery and user-facing verification explicit. `python3 tests/test-t3-context.py` proves the update is scoped, fails on the previous rule, and is idempotent.
+
+- 2026-12-12: Routine package and flake-input updates use a direct NixOS rebuild on the target host. Updated the official ChatGPT RPM and added `tpm2-tss` for the new native module. Activated laptop generation 304 from the previous generation’s source with only the package changed. Verified the switch, active package path, `nix store diff-closures`, and resolved TPM dependencies with `ldd`.

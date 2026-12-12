@@ -30,8 +30,8 @@ Use these aliases when available; use the full `nixos-rebuild`/`nh` commands in 
 - Keep the main checkout on `main` as the integration baseline. For concurrent code changes, use a separate branch and worktree per task; in T3 use its native worktree handoff or launch a thread with a worktree workspace.
 - Check the thread's current worktree binding before creating another. Read-only reviews may share a checkout; agents must not edit, stage or commit in another task's worktree.
 - Before integrating, fetch and compare current `origin/main`, preserve other worktrees, resolve conflicts in the task branch, and validate the resulting host configuration. Push without force and return the main checkout to a clean, synchronized state.
-- Coordinate system activation separately from source changes. Builds may run in parallel; only one update or system activation transaction may be in progress. An active or unresolved update blocks another activation.
-- Never reset, stash or delete another task's work to make integration succeed. The daily updater must use an isolated candidate and stop if its baseline changes.
+- Avoid running multiple system activations at the same time.
+- Never reset, stash or delete another task's work to make integration succeed.
 
 ## Coding Style & Naming Conventions
 - Nix code is formatted with `nixfmt`; do not hand-format around it.
@@ -63,8 +63,8 @@ Git history uses short, imperative, scope-first messages (for example: `added ll
 
 ## Focused iteration and upgrade priority
 
-- Keep ordinary package/system upgrades separate from development of the updater itself. Finish the requested Laptop result before unrelated Desktop/VPS work unless the user requests otherwise.
-- Reuse successful evidence for an unchanged source/configuration. Do not repeat broad matrices or full builds after docs-only changes, minor unrelated failures, or an already-qualified package result. Preserve required installed security gates; do not bypass them to save time.
+- For a requested package or flake input update, change the relevant pin or input and use the standard `nixos-rebuild switch` or `nh os switch` on the target host. Routine updates use this direct path without a separate updater workflow or approval.
+- Reuse successful evidence for an unchanged source/configuration. Do not repeat broad matrices or full builds after docs-only changes, minor unrelated failures, or an already-qualified package result.
 - For a narrow fix, use the verification rules above. An unchanged host drvPath needs no new host build.
 - Inspect unexpectedly heavy uncached dependencies. Use the build location below; an unavailable runner blocks only that build step, not the rest of the assignment. Keep independently reversible work moving.
 - A noncritical post-switch application/service failure should be repaired on the already-tested system when safe. Do not turn that into a new broad upgrade, discard the tested candidate, or repeat unrelated checks. Report actual activation and remaining failures separately.
@@ -73,13 +73,13 @@ Git history uses short, imperative, scope-first messages (for example: `added ll
 ## Home layout
 
 - Put new source projects under `~/source/<category>/<project>`: `personal`, `gamedev`, `system`, `tools`, or the existing work/learning categories. Keep disposable task builds under `~/.cache/<tool>/<task>` and tool backups under their state directory. Do not create build runs, backup piles or new project directories at Home top level.
-- The canonical `~/weasel-os` checkout stays a real directory because installed update/source validators reject symlink ancestors; `~/source/system/weasel-os` links to it. Old compatibility links for other moved projects preserve existing scripts and thread references. New work uses the organized source paths.
+- The canonical checkout is `~/weasel-os`. `~/source/system/weasel-os` links to it. Old compatibility links for other moved projects preserve existing scripts and thread references. New work uses the organized source paths.
 - Old locally unnecessary clean repositories may be removed after remote publication is verified; preserve unpublished changes/branches and local-only settings first. Downloadable installers and obsolete duplicate builds are disposable; VPN profiles, credentials, saves and unique personal files are preserved.
 
 ## Build location (owner decision 2026-11-01)
 
 For weasel-os, run quick syntax checks and focused lightweight tests on the laptop.
-Run longer builds, compilation and full suites on the existing project Boat.dev VM.
+Run routine NixOS rebuilds on the target host. Use the existing project Boat.dev VM for long development builds and full suites.
 Do not use Blacksmith or ask another daily build-location question for this project.
 Reuse the existing Boat instance, source checkout and caches; keep its budget and
 bounded lifetime, and report a concrete missing build capability instead of silently

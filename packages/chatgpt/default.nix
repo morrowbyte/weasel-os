@@ -32,6 +32,7 @@
   rpmextract,
   stdenv,
   systemd,
+  tpm2-tss,
   wrapGAppsHook3,
   xdg-utils,
   xorg,
@@ -39,14 +40,14 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "chatgpt";
-  version = "26.1111.21308";
+  version = "26.1209.32027";
 
   # The official documentation currently exposes a mutable `latest` link. The
   # versioned object below returned `Cache-Control: immutable` and was hashed
   # independently before it was pinned here.
   src = fetchurl {
     url = "https://persistent.oaistatic.com/codex-app-prod/linux/rpm/x86_64/chatgpt-${finalAttrs.version}-1.x86_64.rpm";
-    hash = "sha256-8TQUoxxTxn/HHerUA/XgbVBEequXaIrHJiajyWwoq5I=";
+    hash = "sha256-6kOrpeOSMcDJNhR+ec2s5WutDwwbvJZWK3BiGWxMwVs=";
   };
 
   dontUnpack = true;
@@ -85,6 +86,7 @@ stdenv.mkDerivation (finalAttrs: {
     qt5.qtbase.out
     qt6.qtbase.out
     systemd
+    tpm2-tss
     xorg.libX11
     xorg.libXcomposite
     xorg.libXdamage
