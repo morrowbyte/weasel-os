@@ -8,4 +8,7 @@
     ./hardware.nix
     ./users.nix
   ];
+
+  # Preserve the existing default when Plasma and Niri are both enabled.
+  services.displayManager.defaultSession = "plasma";
 }
