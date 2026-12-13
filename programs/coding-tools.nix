@@ -8,7 +8,9 @@
 }:
 let
   p = pkgsUnstable;
-  codexPackage = pkgsUnstable.callPackage ../packages/codex-source { };
+  codexPackage = import ../packages/codex-source/qualified.nix {
+    system = pkgs.stdenv.hostPlatform.system;
+  };
   codexAcp = p.callPackage ../packages/codex-acp.nix { inherit codexPackage; };
   serena = inputs.serena.packages.${pkgs.stdenv.hostPlatform.system}.default;
   languagePackages = with p; [

@@ -43,9 +43,6 @@
     ClientAliveCountMax = 3;
   };
 
-  # Keep the known boot path while migrating the release without a reboot.
-  boot.initrd.systemd.enable = false;
-
   # Keep the running daemon and its containers through the protected live switch.
   # The new Docker package becomes effective after a coordinated daemon restart.
   systemd.services.docker.restartIfChanged = false;
@@ -95,6 +92,7 @@
   services.netbird = {
     package = pkgs.callPackage ../../packages/netbird-bin.nix { };
     ui.package = pkgs.callPackage ../../packages/netbird-ui-bin.nix {
+      desktopName = "NetBird";
       daemonSocket = "unix:///var/run/netbird-personal/sock";
     };
     useRoutingFeatures = "none";
@@ -123,6 +121,51 @@
   };
 
   users.users.evilweasel.extraGroups = [ "netbird-personal" ];
+
+  # The desktop app sets a separate scalar on its call playback stream.
+  # Leave channelVolumes alone: that is the user-facing playback slider.
+  systemd.user.services.chatgpt-call-volume = {
+    description = "Set the ChatGPT desktop call playback baseline";
+    wantedBy = [ "default.target" ];
+    after = [ "pipewire.service" ];
+    serviceConfig = {
+      Restart = "on-failure";
+      RestartSec = "2s";
+      ExecStart = lib.getExe (
+        pkgs.writeShellApplication {
+          name = "chatgpt-call-volume";
+          runtimeInputs = [
+            config.services.pipewire.package
+            pkgs.jq
+          ];
+          text = ''
+            target=0.253
+            # shellcheck disable=SC2016 # jq variables must not expand in Bash.
+            filter='
+              .[] | select(.type == "PipeWire:Interface:Node")
+              | .info.props as $p
+              | select($p["application.process.binary"] == "ChatGPT"
+                  and $p["application.name"] == "Chromium"
+                  and $p["media.class"] == "Stream/Output/Audio"
+                  and $p["media.name"] == "Playback")
+              | .info.params.Props[0].volume as $volume
+              | select(($volume | type) == "number" and $volume > 0
+                  and (($volume - $target) | fabs) > 0.0001)
+              | [.id, $p["object.serial"]] | @tsv
+            '
+            pw-dump --monitor | jq --unbuffered -r --argjson target "$target" "$filter" |
+              while IFS=$'\t' read -r id serial; do
+                [[ "$id" =~ ^[0-9]+$ && "$serial" =~ ^[0-9]+$ ]] || continue
+                # Check again: PipeWire IDs can be reused after a stream closes.
+                current=$(pw-dump "$id" | jq -r --argjson target "$target" "$filter") || continue
+                [[ "$current" == "$id"$'\t'"$serial" ]] || continue
+                pw-cli set-param "$id" Props "{ volume: $target }" >/dev/null || continue
+              done
+          '';
+        }
+      );
+    };
+  };
 
   # Only the RPM payload is installed. Its scriptlets would otherwise add an
   # imperative OpenAI DNF repository and updater outside the flake.

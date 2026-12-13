@@ -31,7 +31,17 @@ in
     legacy="$HOME/.config/systemd/user/development-storage-watch.service"
     if [[ -f "$legacy" ]] && ${pkgs.gnugrep}/bin/grep -Fq \
       '/factorio-coop-agent-plan/tools/storage-maintenance.py" check --notify' "$legacy"; then
-      $DRY_RUN_CMD ${pkgs.systemd}/bin/systemctl --user disable --now development-storage-watch.timer
+      runtimeDir="/run/user/$(${pkgs.coreutils}/bin/id -u)"
+      if [[ -S "$runtimeDir/bus" ]]; then
+        XDG_RUNTIME_DIR="$runtimeDir" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtimeDir/bus" \
+          $DRY_RUN_CMD ${pkgs.systemd}/bin/systemctl --user disable --now development-storage-watch.timer
+      else
+        # Boot activation can precede the user bus. Remove only the legacy enablement.
+        oldLink="$HOME/.config/systemd/user/timers.target.wants/development-storage-watch.timer"
+        if [[ -L "$oldLink" ]]; then
+          $DRY_RUN_CMD ${pkgs.coreutils}/bin/rm -- "$oldLink"
+        fi
+      fi
     fi
   '';
 }

@@ -42,7 +42,23 @@ let
     thunderbird
     ouch
     razergenie
-    wineWowPackages.staging
+    (
+      let
+        # Preserve the already-installed Wine on the deadline fallback only.
+        source = builtins.fetchTree {
+          type = "github";
+          owner = "nixos";
+          repo = "nixpkgs";
+          rev = "718f670e845328e9c2cecdd832835712b2cbd065";
+          narHash = "sha256-Ee5BWo8sh3pGt70QUdRajnaginqFmWvrtdBc4gJzhks=";
+        };
+        oldPkgs = import source {
+          system = pkgs.stdenv.hostPlatform.system;
+          config.allowUnfree = true;
+        };
+      in
+      oldPkgs.wineWowPackages.staging
+    )
     winetricks
     sl
     dxvk_2

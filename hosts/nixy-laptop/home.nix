@@ -7,7 +7,9 @@
 }:
 let
   hermesDesktop = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.desktop;
-  codexLatest = pkgsUnstable.callPackage ../../packages/codex-source { };
+  codexLatest = import ../../packages/codex-source/qualified.nix {
+    system = pkgs.stdenv.hostPlatform.system;
+  };
   codexPathInit = ''
     case ":$PATH:" in
       ":${lib.getBin codexLatest}/bin:"*) ;;
@@ -78,7 +80,6 @@ in
     manageMcp = true;
     imageRoots = [ "/run/user/1000/weasel-computer-use/images" ];
   };
-  home.file.".codex/skills/cartesia-audio".source = ../../skills/cartesia-audio;
   home.file.".codex/skills/proton-pass-cli".source = ../../skills/proton-pass-cli;
 
   # Disable the package's unordered XDG autostart. It can race the hardened

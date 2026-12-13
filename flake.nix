@@ -12,7 +12,7 @@
       url = "github:oraios/serena/6e5c3776d4e67befaab7c290bc29b0279c98d1ed";
       inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
     claude-desktop = {
       url = "github:tomsch/claude-desktop-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -26,7 +26,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nixos-hardware.url = "github:NixOS/nixos-hardware/master";
@@ -55,10 +55,10 @@
       url = "path:./packages/t3code";
       inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
-    hermes-agent.url = "github:NousResearch/hermes-agent/v0.23.1";
+    hermes-agent.url = "github:NousResearch/hermes-agent/v0.23.6";
     handy-nixpkgs.url = "github:NixOS/nixpkgs/46db2e09e1d3f113a13c0d7b81e2f221c63b8ce9";
     handy = {
-      # Pin to the immutable upstream v0.9.6 release with its matching nixpkgs snapshot
+      # Pin to the immutable upstream v0.10.1 release with its matching nixpkgs snapshot
       url = "github:cjpais/Handy/aca8985190c3ad7f361d8a80cb30f179513ed690";
       inputs.nixpkgs.follows = "handy-nixpkgs";
     };

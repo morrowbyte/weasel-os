@@ -6,11 +6,11 @@
 
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "netbird-client-bin";
-  version = "0.83.1";
+  version = "0.84.1";
 
   src = fetchurl {
     url = "https://github.com/netbirdio/netbird/releases/download/v${finalAttrs.version}/netbird_${finalAttrs.version}_linux_amd64.tar.gz";
-    hash = "sha256-p8eeo8thApxVZSdxUuHDLNPMtSWNw1yG2NOltXk7kdo=";
+    hash = "sha256-8V+jICYwfVjkH4p5BdX1RI+QKzy5r5EvgH/MkKuhje0=";
   };
 
   dontUnpack = true;

@@ -16,7 +16,7 @@ in
     packages = [
       pkgs.mcp-nixos
       pkgs.playwright-driver
-      pkgs.sweethome3d.application
+      pkgs.sweethome3d
       pkgsUnstable.ratty
       pkgsUnstable.dgop
     ];
