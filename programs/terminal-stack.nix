@@ -148,7 +148,6 @@ in
         projects = pkgsUnstable.yaziPlugins.projects;
         "recycle-bin" = pkgsUnstable.yaziPlugins."recycle-bin";
         "relative-motions" = pkgsUnstable.yaziPlugins."relative-motions";
-        restore = pkgsUnstable.yaziPlugins.restore;
         "rich-preview" = pkgsUnstable.yaziPlugins."rich-preview";
         "smart-enter" = pkgsUnstable.yaziPlugins."smart-enter";
         "smart-filter" = pkgsUnstable.yaziPlugins."smart-filter";
