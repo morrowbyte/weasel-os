@@ -55,7 +55,7 @@
       url = "path:./packages/t3code";
       inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
-    hermes-agent.url = "github:NousResearch/hermes-agent/v1.0.6";
+    hermes-agent.url = "github:NousResearch/hermes-agent/v1.0.7";
     handy-nixpkgs.url = "github:NixOS/nixpkgs/46db2e09e1d3f113a13c0d7b81e2f221c63b8ce9";
     handy = {
       # Pin to the immutable upstream v0.10.1 release with its matching nixpkgs snapshot
