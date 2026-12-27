@@ -1722,3 +1722,8 @@ Saved the already-live GTK3/GTK4 DMS-generated colors and comment-only DMS windo
 - Preserved generation316 source and nine unrelated Main drafts; selected verified T3 Nightly0.1.19/26Dec6820 and fresh nixos-hardware input, preserved six held groups including exact Codex six-file bundle.
 - Public GitHub input refresh initially failed401 with configured credentials; per-invocation empty access-tokens succeeded without changing stored authentication. Discovery channel flag only applies to T3, corrected ChatGPT call.
 - Exact host evaluation/build, T3 ASAR/wrapper check and normal switch/observation are recorded separately under private20261226 receipts; reused unchanged qualified package evidence, 1job/2cores and monitored installed storage admission.
+
+### 2026-12-27 — direct daily update
+- Preserved generation317 source and nine unrelated Main drafts; verified official Nightly27Dec6872 by release SHA256, updater SHA512 and size. ChatGPT/Stable unchanged; six held groups reviewed, Codex six-file bytes retained without stale adapter PASS.
+- Reused public per-invocation empty access-tokens for GitHub metadata without stored-auth changes; old GC activation-lock/retention-guard failure remains separate, no identical retry or helper bypass.
+- Exact host evaluation, monitored1job/2core build, packagecheck, normal switch and actual observation are separated in private20261227 receipts; no GUI/provider/mic acceptance claimed.
