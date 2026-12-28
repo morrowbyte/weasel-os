@@ -1727,3 +1727,9 @@ Saved the already-live GTK3/GTK4 DMS-generated colors and comment-only DMS windo
 - Preserved generation317 source and nine unrelated Main drafts; verified official Nightly27Dec6872 by release SHA256, updater SHA512 and size. ChatGPT/Stable unchanged; six held groups reviewed, Codex six-file bytes retained without stale adapter PASS.
 - Reused public per-invocation empty access-tokens for GitHub metadata without stored-auth changes; old GC activation-lock/retention-guard failure remains separate, no identical retry or helper bypass.
 - Exact host evaluation, monitored1job/2core build, packagecheck, normal switch and actual observation are separated in private20261227 receipts; no GUI/provider/mic acceptance claimed.
+
+### 2026-12-28 — direct daily update and bounded reserve review
+- Fresh Stable6aa7b2ce/HM candidate evaluated,133derivations/5.3GiB cache plus local Nvidia/kernel writes did not fit current32.1GiB reserve; no broad host build. Retained qualified Stable, continued independent HM/T3 update qualification.
+- Two expired own19Dec cachepins retired after exact source/target binding; current/candidate/booted and actual rollback roots preserved. Fresh GC plan906dead objects/0.242GiB nominal, no physical reclaim assumed; original captures retain actual cleanup exits. No helper/legacy-journal bypass.
+- Hermes1.1.2 build-input comparison found only startup-chunks source-filter addition; no smaller footprint demonstrated. Seven holds reviewed29Dec. ScopedCancel six-file bytes/installed links remain separately qualified, no stale-adapter PASS.
+- Exact selected evaluation,1job/2core monitored build, packagecheck, normal switch and independent observation recorded separately under private20261228.
