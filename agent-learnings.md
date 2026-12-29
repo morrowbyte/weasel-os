@@ -1733,3 +1733,8 @@ Saved the already-live GTK3/GTK4 DMS-generated colors and comment-only DMS windo
 - Two expired own19Dec cachepins retired after exact source/target binding; current/candidate/booted and actual rollback roots preserved. Fresh GC plan906dead objects/0.242GiB nominal, no physical reclaim assumed; original captures retain actual cleanup exits. No helper/legacy-journal bypass.
 - Hermes1.1.2 build-input comparison found only startup-chunks source-filter addition; no smaller footprint demonstrated. Seven holds reviewed29Dec. ScopedCancel six-file bytes/installed links remain separately qualified, no stale-adapter PASS.
 - Exact selected evaluation,1job/2core monitored build, packagecheck, normal switch and independent observation recorded separately under private20261228.
+
+### 2026-12-29 — direct app update and resource qualification
+- Official ChatGPT26.1218.102019 RPM identity/SHA and T3 Nightly29Dec6965 SHA256/SHA512/size verified; broad Stablec0e0185d evaluated,139derivations/5.5GiB cache plus local writes unfit. Qualified Stable retained while app updates are separately qualified.
+- Native Nix derivation JSON is schema4 with relative paths. Precise pending-build-input GC protection was verified; unused-cache plans remained negligible, no broad reclamation claimed. Own22Dec auxiliary pin reviewed; actual profiles/rollbacks/source evidence preserved.
+- New ChatGPT source makes prior own RPM download cache reviewable before its earlier planned date; immutable compiled rollback bytes remain protected. RAM-backed temporary build directory avoids duplicating unpacked payload on SSD. Actual maintenance/build/package/switch/observation exits are separated in private20261229 receipts; no source/privileged helper or legacy-journal modification.
