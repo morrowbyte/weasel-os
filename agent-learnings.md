@@ -1746,3 +1746,8 @@ Saved the already-live GTK3/GTK4 DMS-generated colors and comment-only DMS windo
 ### 2026-12-30 — independent Nightly after app Critical
 - Fresh resource/owner checks; retain qualified installed ChatGPT pin after yesterday Critical, no identical app retry. Official30Dec7019 AppImage matches SHA256, updaterSHA512 and size; only local wrapper lock refreshed, hardware source carried from preserved pending branch. IFD disabled for hostevaluation; no implicit expensive build.
 - Due OBS cache remains a pending-build dependency and Nvidia output belongs to active kernel closure: retain both, zero physical reclaim claimed. Eight holds reviewed31Dec, six Codex bundled files preserved; no stale-five-file adapter PASS. Private captures20261230 distinguish built, activated and observed.
+
+### 2026-12-31 — current generation reconstruction and broader update
+- Actual starting generation321 differed from prior receipt320 only by ChatGPT26.1218.102019. Reconstructing signed sourcee36d05 plus previously reviewed exact app pin produced the identical live output; existing CHATGPT_NATIVE_PROBE passed without GUI. Do not downgrade it to yesterday installed version.
+- Fresh admission37.7GiB/watch/0errors is a materially changed build basis; broad newStable02a9f7a eval/496drv/4.3GiBcache plan has kernel6.18.71 and same Nvidia580.142, no uncached OBS/Qt/Rust build. Holds retained for coupled Unstable/Dux, Hermes and explicit source bundles.
+- Validation commands: nix eval (max-jobs0 for IFD control), nix build --dry-run, existing native app probe,1job/2core monitored exact build, native package check, direct switch and observation; actual stages/exits in private20261231. Due OBS/Nvidia caches remain needed; source/Main/rollbacks preserved.
